@@ -100,7 +100,13 @@ def main(argv=None):
             alt.append(alt_row)
 
     if not samples:
-        sys.exit(f"error: no samples with ploidy {args.ploidy} found in the VCF")
+        sys.exit(
+            f"error: no samples with ploidy {args.ploidy} are present in the VCF columns. "
+            "With --step all, every sample in this ploidy group may have been removed "
+            "upstream by VCFtools individual-missingness filtering (see "
+            "vcftools/reports/indiv_*.remove.txt). With --step polyploid, check that the "
+            "samplesheet sample ids match the VCF '#CHROM' columns."
+        )
 
     n_loci = len(loci)
     n_ind = len(samples)

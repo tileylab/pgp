@@ -4,11 +4,25 @@
 
 ## Introduction
 
-This page documents the samplesheet format, the typical command line, and the available profiles. Parameter reference is generated automatically from the schema — run `nextflow run tileylab/pgp --help` for the full list.
+This page documents the entry points, samplesheet format, the typical command line, and the available profiles. Parameter reference is generated automatically from the schema — run `nextflow run tileylab/pgp --help` for the full list.
+
+## Entry points (`--step`)
+
+`--step` selects one of three entry points:
+
+| `--step`    | What runs                                                                 | Required inputs                                   |
+| ----------- | ------------------------------------------------------------------------- | ------------------------------------------------- |
+| `all` (default) | FASTQ front end (mapping → GATK → hard filtering) **then** EBG + updog | `--input`, `--outdir`, `--reference`, `--intervals` |
+| `diploid`   | FASTQ front end only; stop before EBG/updog                                | `--input`, `--outdir`, `--reference`, `--intervals` |
+| `polyploid` | Skip the front end; genotype a pre-existing VCF under EBG + updog          | `--input`, `--outdir`, `--vcf`, `--reference`      |
+
+- `--step diploid` is for when every sample is diploid, or when ploidy is unknown and you plan to estimate it externally from the diploid VCF.
+- `--step polyploid` is the back half of that round trip: pass the diploid-genotyped VCF with `--vcf` and an updated samplesheet that carries each sample's `ploidy` and a `bam` (the BAMs drive EBG's per-locus error model). The VCF must be a multisample biallelic-SNP VCF carrying per-genotype `AD`, with each site once and sample columns named to match the samplesheet `sample` ids; the pipeline validates it and fails fast otherwise, and does not reformat arbitrary VCFs. The README's [round trip](../README.md#round-trip-estimate-ploidy-outside-pgp) walkthrough names the exact files to reuse from a diploid run.
+- `--no_polyploids` is a deprecated alias for `--step diploid`.
 
 ## Samplesheet input
 
-You will need to create a samplesheet describing your samples before running the pipeline. It must be a comma-separated file with a header row and six columns:
+You will need to create a samplesheet describing your samples before running the pipeline. It is a comma-separated file with a header row; which columns are required depends on `--step`:
 
 ```bash
 --input '[path to samplesheet file]'
@@ -16,25 +30,28 @@ You will need to create a samplesheet describing your samples before running the
 
 | Column     | Description                                                                                               |
 | ---------- | --------------------------------------------------------------------------------------------------------- |
-| `sample`   | Unique sample identifier (no spaces). Becomes `meta.id` in the workflow.                                  |
-| `fastq_1`  | Path to gzipped FastQ for read 1 (`.fastq.gz` or `.fq.gz`).                                               |
+| `sample`   | Unique sample identifier (no spaces; one row per sample). Becomes `meta.id` in the workflow. For `--step polyploid` it must match the sample's column name in the `--vcf`. **Required.** |
+| `fastq_1`  | Path to gzipped FastQ for read 1 (`.fastq.gz` or `.fq.gz`). **Required for `--step all`/`diploid`.**      |
 | `fastq_2`  | Path to gzipped FastQ for read 2. Leave empty for single-end data.                                        |
-| `species`  | Species, population, or other grouping identifier (no spaces). Required.                                  |
-| `ploidy`   | Sample ploidy as a positive integer. Required.                                                            |
-| `outgroup` | `0` (ingroup) or `1` (outgroup). Required. Outgroups are removed from the ingroup-only VCFtools products. |
+| `species`  | Species, population, or other grouping identifier (no spaces). Optional.                                  |
+| `ploidy`   | Sample ploidy as a positive integer (≥ 1). **Required.** Groups ingroup samples for EBG/updog.           |
+| `outgroup` | `0` (ingroup) or `1` (outgroup). Defaults to `0` if omitted. Outgroups are removed from the ingroup-only products and from polyploid genotyping. |
+| `bam`      | Coordinate-sorted BAM aligned to the same `--reference`; the pipeline indexes it. **Required for ingroup rows with `--step polyploid`**; outgroup rows may leave it empty. Ignored otherwise. |
 
-`species`, `ploidy`, and `outgroup` are all required by [`assets/schema_input.json`](../assets/schema_input.json); runs will fail validation if any is missing.
+Validation rules live in [`assets/schema_input.json`](../assets/schema_input.json); the per-step required columns (`fastq_1` for `all`/`diploid`, `bam` on ingroup rows for `polyploid`) are enforced when the samplesheet is read. A VCF-in (`--step polyploid`) samplesheet, written for a round trip after a diploid run into `results_diploid/`, looks like:
 
-### Multiple lanes for the same sample
-
-The same `sample` identifier may appear on multiple rows when a library was sequenced across lanes. The pipeline groups by `sample` and concatenates raw reads before downstream analysis. All rows for a given sample must agree on endedness (all paired or all single).
-
-```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2,species,ploidy,outgroup
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz,Vdarrowii,2,0
-CONTROL_REP1,AEG588A1_S1_L003_R1_001.fastq.gz,AEG588A1_S1_L003_R2_001.fastq.gz,Vdarrowii,2,0
-CONTROL_REP1,AEG588A1_S1_L004_R1_001.fastq.gz,AEG588A1_S1_L004_R2_001.fastq.gz,Vdarrowii,2,0
+```csv title="polyploid_samplesheet.csv"
+sample,species,ploidy,outgroup,bam
+CONTROL_REP1,Vcorymbosum,4,0,results_diploid/picard/CONTROL_REP1.bam
+CONTROL_REP2,Vcorymbosum,4,0,results_diploid/picard/CONTROL_REP2.bam
+OUTGROUP_1,Vdarrowii,2,1,
 ```
+
+A template ships at [`assets/samplesheet_polyploid.csv`](../assets/samplesheet_polyploid.csv).
+
+### One row per sample
+
+Each sample is one row. The pipeline does not combine reads from multiple lanes, runs or libraries of the same individual; doing that beforehand is the user's responsibility. A `sample` id that appears on more than one row is rejected at startup.
 
 ### Mixed single- and paired-end example
 
@@ -61,7 +78,19 @@ nextflow run tileylab/pgp \
     -profile docker
 ```
 
-`--reference` and `--intervals` are required in addition to `--input` and `--outdir`. The PhiX contamination reference used by `BBMAP_BBDUK` ships with the pipeline at `assets/phix174_ill.ref.fa` and is not configurable on the command line.
+For the default `--step all` (and `--step diploid`), `--reference` and `--intervals` are required in addition to `--input` and `--outdir`. The PhiX contamination reference used by `BBMAP_BBDUK` ships with the pipeline at `assets/phix174_ill.ref.fa` and is not configurable on the command line.
+
+For `--step polyploid`, supply `--vcf` and a BAM samplesheet instead of fastqs (`--intervals` is not used). After a `--step diploid` run into `results_diploid/`, reuse its candidate VCF (see the README's [round trip](../README.md#round-trip-estimate-ploidy-outside-pgp)):
+
+```bash
+nextflow run tileylab/pgp \
+    --step polyploid \
+    --input ./polyploid_samplesheet.csv \
+    --vcf ./results_diploid/vcftools/joint_genotyping.ingroup.biallelic.vcf.gz \
+    --reference ./ref/ref.fa \
+    --outdir ./results_polyploid \
+    -profile docker
+```
 
 This will launch the pipeline with the `docker` configuration profile. See below for more profiles.
 
@@ -122,7 +151,7 @@ To further assist in reproducibility, you can use share and reuse [parameter fil
 Use this parameter to choose one or more configuration profiles. Profiles can be combined (e.g. `-profile slurm,singularity`); later profiles override earlier ones.
 
 > [!IMPORTANT]
-> We highly recommend Docker or Singularity containers for full pipeline reproducibility. Conda is supported as a fallback.
+> We highly recommend Docker or Singularity containers for full pipeline reproducibility. Conda/Mamba is a fallback for `--step diploid` only: the polyploid genotypers (EBG and updog) are distributed as containers with no conda package, so `--step all` and `--step polyploid` need a container engine (Docker, Singularity/Apptainer, Podman, ...).
 
 Profiles bundled with the pipeline:
 
@@ -135,7 +164,7 @@ Profiles bundled with the pipeline:
 - `shifter` — [Shifter](https://nersc.gitlab.io/development/shifter/how-to-use/)
 - `charliecloud` — [Charliecloud](https://charliecloud.io/)
 - `wave` — [Wave](https://seqera.io/wave/) dynamic container builds (combine with another container profile)
-- `conda` / `mamba` — [Conda](https://conda.io/docs/) / [Mamba](https://mamba.readthedocs.io/) (use as a last resort)
+- `conda` / `mamba` — [Conda](https://conda.io/docs/) / [Mamba](https://mamba.readthedocs.io/) (use as a last resort; `--step diploid` only, since EBG and updog are container-only)
 
 **Executors**
 
@@ -220,7 +249,7 @@ The common VCFtools thresholds are exposed as params for convenience:
 
 | Param                     | Default       | Description                                                                    |
 | ------------------------- | ------------- | ------------------------------------------------------------------------------ |
-| `--skip_vcftools`         | `false`       | Skip the whole VCFtools stage.                                                 |
+| `--skip_vcftools`         | `false`       | Skip the whole VCFtools stage. Use with `--step diploid` only: polyploid genotyping (`--step all`) needs the VCFtools candidate SNP set, so that combination is rejected at startup. |
 | `--vcf_min_meandp`        | `5`           | Initial site mean-depth floor (`--min-meanDP`).                                |
 | `--vcf_site_missing`      | `0.5,0.4,0.3` | Comma-separated site `--max-missing` schedule (one value per round).           |
 | `--vcf_indiv_missing`     | `0.9,0.7,0.5` | Per-round individual `F_MISS` removal cutoffs (paired with the site schedule). |
@@ -275,11 +304,13 @@ There are two ways to change filtering behaviour:
 
 The candidate biallelic SNP set (ingroup, before MAC filtering and thinning) is genotyped under two polyploid models — [EBG](https://github.com/pblischak/polyploid-genotyping) and [updog](https://github.com/dcgerard/updog) — and the two are compared. Each sample's `ploidy` comes from the samplesheet; samples are **grouped by ploidy** and EBG (`diseq`) and updog are run once per ploidy group, so mixed-ploidy cohorts are supported. A single per-locus sequencing-error vector (a `samtools mpileup` over the ingroup BAMs, converted to mean Phred error) is shared across groups and fed to EBG.
 
-Disable the stage with `--no_polyploids` to run only the standard front end (mapping → GATK → hard filtering) for ordinary diploid genotyping.
+This stage runs for `--step all` (after the FASTQ front end) and for `--step polyploid` (on a pre-existing `--vcf`, with the BAMs supplied in the samplesheet). Use `--step diploid` to run only the front end (mapping → GATK → hard filtering) for ordinary diploid genotyping. See [Entry points](#entry-points---step).
 
 | Param             | Default | Description                                                                                   |
 | ----------------- | ------- | --------------------------------------------------------------------------------------------- |
-| `--no_polyploids` | `false` | Skip EBG/updog genotyping (diploid front end only).                                           |
+| `--step`          | `all`   | Entry point: `all`, `diploid`, or `polyploid`.                                                |
+| `--vcf`           | _(unset)_ | Pre-existing multisample biallelic VCF (with `AD`) to genotype. Required for `--step polyploid`. |
+| `--no_polyploids` | `false` | Deprecated alias for `--step diploid`.                                                        |
 | `--ebg_model`     | `diseq` | EBG model: `diseq` (H-W disequilibrium) or `hwe`.                                             |
 | `--ebg_iters`     | `1000`  | EBG ECM iterations.                                                                           |
 | `--updog_model`   | `norm`  | updog prior model (see `updog::multidog`: `norm`, `hw`, `bb`, `s1`, `f1`, `flex`, `uniform`). |

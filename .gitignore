@@ -1,14 +1,23 @@
 .nextflow*
 work/
+# User data directories are ignored anywhere, except test fixtures under any tests/data/
+# (e.g. tests/data/ and modules/local/*/tests/data/), which are needed to CI.
 data/
-!tests/data/
+!**/tests/data/
 results/
 .DS_Store
 testing/
 testing*
 *.pyc
+__pycache__/
+.pytest_cache/
 null/
 
-# nf-test working directory and logs (regenerable test-run artifacts)
+# nf-test working directory, logs, and the temporary wrapper scripts it writes to the
+# repository root while running unit tests
 .nf-test/
 .nf-test.log
+.nf-test-*.nf
+
+# FASTA indexes that are created if testing locally
+*.fai

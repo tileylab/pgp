@@ -3,8 +3,9 @@ nextflow_pipeline {
     name "Test pipeline"
     script "../main.nf"
     tag "pipeline"
+    tag "diploid"
 
-    test("Full pipeline runs successfully with test data") {
+    test("Entry point 1 (--step diploid): front end runs and stops before EBG/updog") {
 
         setup {
             // Generate samplesheet with absolute paths so nf-schema file validation passes
@@ -29,6 +30,9 @@ sample2,${testDataDir}/sample2_R1.fastq.gz,${testDataDir}/sample2_R2.fastq.gz,te
             assertAll(
                 // Pipeline completes without error
                 { assert workflow.success },
+
+                // --step diploid stops before polyploid genotyping: no EBG/updog outputs
+                { assert !new File("${params.outdir}/genotyping").exists() },
 
                 // FastQC outputs exist
                 { assert new File("${params.outdir}/fastqc").exists() },

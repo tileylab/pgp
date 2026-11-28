@@ -53,9 +53,9 @@ workflow POLYPLOID_GENOTYPING {
 
     // 5) Concordance comparison (once): gather every group's EBG genos, the
     //    sample/loci id files, and the updog calls into one process.
-    ch_compare_in = EBG_DISEQ.out.genos.map { ploidy, genos -> genos }
-        .mix( GENOTYPE_EXTRACT.out.ids.flatMap { ploidy, samples, loci -> [ samples, loci ] } )
-        .mix( UPDOG.out.genos.map { ploidy, genos -> genos } )
+    ch_compare_in = EBG_DISEQ.out.genos.map { _ploidy, genos -> genos }
+        .mix( GENOTYPE_EXTRACT.out.ids.flatMap { _ploidy, samples, loci -> [ samples, loci ] } )
+        .mix( UPDOG.out.genos.map { _ploidy, genos -> genos } )
         .collect()
         .map { files -> [ [id:'genotyping'], files ] }
     GENOTYPE_COMPARE ( ch_compare_in )

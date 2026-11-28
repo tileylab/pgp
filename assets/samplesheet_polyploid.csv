@@ -1,0 +1,4 @@
+sample,species,ploidy,outgroup,bam
+SAMPLE_TETRAPLOID,Vcorymbosum,4,0,/path/to/results_diploid/picard/SAMPLE_TETRAPLOID.bam
+SAMPLE_DIPLOID,Vcorymbosum,2,0,/path/to/results_diploid/picard/SAMPLE_DIPLOID.bam
+SAMPLE_OUTGROUP,Vdarrowii,2,1,

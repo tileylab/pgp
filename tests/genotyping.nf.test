@@ -27,7 +27,7 @@ sample6,${testDataDir}/sample6_R1.fastq.gz,${testDataDir}/sample6_R2.fastq.gz,te
             params {
                 outdir        = "$outputDir"
                 input         = "${outputDir}/genotyping_samplesheet.csv"
-                no_polyploids = false
+                step          = 'all'
             }
         }
 

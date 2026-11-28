@@ -29,10 +29,10 @@ workflow PIPELINE_INITIALISATION {
     take:
     version           // boolean: Display version and exit
     validate_params   // boolean: Boolean whether to validate parameters against the schema at runtime
-    monochrome_logs   // boolean: Do not use coloured log outputs
+    _monochrome_logs  // boolean: Do not use coloured log outputs (unused here; kept for the nf-core interface)
     nextflow_cli_args //   array: List of positional nextflow CLI args
     outdir            //  string: The output directory where the results will be saved
-    input             //  string: Path to input samplesheet
+    _input            //  string: Path to input samplesheet (unused here; params.input is read directly)
     help              // boolean: Display help message and exit
     help_full         // boolean: Show the full help message
     show_hidden       // boolean: Show hidden parameters in the help message
@@ -54,7 +54,9 @@ workflow PIPELINE_INITIALISATION {
     //
     // Validate parameters and generate parameter summary to stdout
     //
-    command = "nextflow run ${workflow.manifest.name} -profile <docker/singularity/.../institute> --input samplesheet.csv --outdir <OUTDIR>"
+    // Keep this identical to validation.help.command in nextflow.config (which is what
+    // nf-schema shows for --help); this copy is only used if plugin-level help is disabled.
+    command = "nextflow run ${workflow.manifest.name} -profile <docker/singularity/apptainer> --input samplesheet.csv --reference ref.fa --intervals intervals.list --outdir <OUTDIR>"
 
     UTILS_NFSCHEMA_PLUGIN (
         workflow,
@@ -65,7 +67,8 @@ workflow PIPELINE_INITIALISATION {
         show_hidden,
         "",
         "",
-        command
+        command,
+        null    // cli_typecast: nf-schema's default, which casts command-line values to their schema types
     )
 
     //
@@ -84,25 +87,46 @@ workflow PIPELINE_INITIALISATION {
     // Create channel from input file provided through params.input
     //
 
-    channel
-        .fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
-        .map { row ->
-            def (meta, fastq_1, fastq_2) = row
-            if (!fastq_2) {
-                return [ meta.id, meta + [ single_end:true ], [ fastq_1 ] ]
-            } else {
-                return [ meta.id, meta + [ single_end:false ], [ fastq_1, fastq_2 ] ]
+    // samplesheetToList returns [ meta, fastq_1, fastq_2, species, bam ] (non-meta columns
+    // in schema order). The entry point decides which columns are required and used.
+    //
+    // One row is one sample: the schema rejects repeated sample ids (uniqueEntries).
+    // Multi-lane / multi-run data is not merged by the pipeline -- combining those reads
+    // beforehand is the user's responsibility.
+    def step = getStep()
+    if (step == 'polyploid') {
+        // VCF-in: fastqs are not needed. Each ingroup row must carry a BAM for the mpileup
+        // error model. Outgroup rows may leave it empty: outgroups are not genotyped, and
+        // PGP drops them before the BAMs are indexed, so an outgroup BAM is never used.
+        channel
+            .fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
+            .map { row ->
+                def meta       = row[0]
+                def bam        = row[-1]
+                def is_ingroup = ((meta.outgroup ?: 0) as Integer) == 0
+                if (is_ingroup && !bam) {
+                    error("Sample '${meta.id}': a 'bam' column entry is required for ingroup samples with --step polyploid.")
+                }
+                return [ meta, bam ]
             }
-        }
-        .groupTuple()
-        .map { samplesheet ->
-            validateInputSamplesheet(samplesheet)
-        }
-        .map {
-            meta, fastqs ->
-                return [ meta, fastqs.flatten() ]
-        }
-        .set { ch_samplesheet }
+            .set { ch_samplesheet }
+    }
+    else {
+        // FASTQ front end (--step all/diploid): fastq_1 required; fastq_2 optional (single-end).
+        channel
+            .fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
+            .map { row ->
+                def (meta, fastq_1, fastq_2) = row
+                if (!fastq_1) {
+                    error("Sample '${meta.id}': a 'fastq_1' entry is required for --step ${step}.")
+                }
+                if (fastq_2) {
+                    return [ meta + [ single_end:false ], [ fastq_1, fastq_2 ] ]
+                }
+                return [ meta + [ single_end:true ], [ fastq_1 ] ]
+            }
+            .set { ch_samplesheet }
+    }
 
     emit:
     samplesheet = ch_samplesheet
@@ -163,26 +187,83 @@ workflow PIPELINE_COMPLETION {
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 //
+// Resolve the pipeline entry point (--step), reconciling the deprecated --no_polyploids alias.
+// Returns one of: 'all', 'diploid', 'polyploid'.
+//
+def getStep() {
+    def step = params.step ?: 'all'
+    if (!(step in ['all', 'diploid', 'polyploid'])) {
+        error("Unknown --step '${step}'. Valid values are: all, diploid, polyploid.")
+    }
+    if (params.no_polyploids) {
+        if (step == 'polyploid') {
+            error("Conflicting options: --no_polyploids (deprecated) cannot be combined with --step polyploid. Use --step diploid.")
+        }
+        // The deprecation notice is emitted once in validateInputParameters(); getStep()
+        // stays quiet because it is called from several places per run.
+        return 'diploid'
+    }
+    return step
+}
+
+//
 // Check and validate pipeline parameters
 //
 def validateInputParameters() {
-    // Custom parameter validation can be added here
-}
+    def step = getStep()
 
-//
-// Validate channels from input samplesheet
-//
-def validateInputSamplesheet(input) {
-    def (metas, fastqs) = input[1..2]
-
-    // Check that multiple runs of the same sample are of the same datatype i.e. single-end / paired-end
-    def endedness_ok = metas.collect{ meta -> meta.single_end }.unique().size == 1
-    if (!endedness_ok) {
-        error("Please check input samplesheet -> Multiple runs of a sample must be of the same datatype i.e. single-end or paired-end: ${metas[0].id}")
+    // Emit the deprecated-alias notice exactly once (getStep() itself stays quiet since it
+    // is called repeatedly). validateInputParameters() runs once per pipeline launch.
+    if (params.no_polyploids) {
+        log.warn("--no_polyploids is deprecated; use --step diploid instead.")
     }
 
-    return [ metas[0], fastqs ]
+    if (step in ['all', 'diploid']) {
+        if (!params.reference) {
+            error("--reference is required for --step ${step}.")
+        }
+        if (!params.intervals) {
+            error("--intervals is required for --step ${step}.")
+        }
+        if (params.vcf) {
+            log.warn("--vcf is ignored for --step ${step} (only used with --step polyploid).")
+        }
+        // Polyploid genotyping (--step all) runs on the candidate SNP set produced by the
+        // VCFtools stage. Skipping that stage leaves nothing to genotype, and the run would
+        // otherwise "succeed" silently with no EBG/updog output.
+        if (step == 'all' && params.skip_vcftools) {
+            error("--skip_vcftools cannot be combined with --step all: polyploid genotyping needs the candidate SNP set from the VCFtools stage. Use --step diploid with --skip_vcftools, or drop --skip_vcftools.")
+        }
+    }
+
+    if (step == 'polyploid') {
+        if (!params.vcf) {
+            error("--vcf is required for --step polyploid.")
+        }
+        // mpileup needs the reference FASTA to derive EBG's per-locus error from the BAMs.
+        if (!params.reference) {
+            error("--reference is required for --step polyploid (used by samtools mpileup over the BAMs).")
+        }
+        if (params.intervals) {
+            log.warn("--intervals is ignored for --step polyploid.")
+        }
+
+        // Fail fast on samplesheet-level problems before any task is scheduled.
+        def rows = samplesheetToList(params.input, "${projectDir}/assets/schema_input.json")
+        def metas = rows.collect { row -> row[0] }
+        def ingroup = metas.findAll { meta -> ((meta.outgroup ?: 0) as Integer) == 0 }
+        if (ingroup.isEmpty()) {
+            error("No ingroup samples (outgroup = 0) found in --input; nothing to genotype.")
+        }
+        if (ingroup.any { meta -> (meta.ploidy as Integer) < 1 }) {
+            error("All samples must have ploidy >= 1.")
+        }
+    }
 }
+
+//
+// Render the MultiQC methods-description template
+//
 def methodsDescriptionText(mqc_methods_yaml) {
     // Convert  to a named map so can be used as with familiar NXF ${workflow} variable syntax in the MultiQC YML file
     def meta = [:]

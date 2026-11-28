@@ -24,8 +24,13 @@ process SAMTOOLS_MPILEUP {
 
     script:
     """
-    # Candidate loci (coordinate order matches the EBG matrices built from the same VCF)
-    grep -v '^#' ${vcf} | cut -f1,2 > positions.tsv
+    # Candidate loci (coordinate order matches the EBG matrices built from the same VCF).
+    # Handle both a plain VCF (entry-2 candidate) and a bgzipped --vcf (entry 3) without
+    # relying on `zcat -f`, which errors on uncompressed input in this container.
+    case "${vcf}" in
+        *.gz) zcat "${vcf}" ;;
+        *)    cat "${vcf}"  ;;
+    esac | grep -v '^#' | cut -f1,2 > positions.tsv
 
     printf '%s\\n' ${bams} > bamlist.txt
 

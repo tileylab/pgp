@@ -11,8 +11,10 @@ list rather than pileup line order, so loci with no coverage (absent from the
 pileup) still get a value (the default) and alignment is never broken.
 
 mpileup column layout: chrom, pos, ref, then per individual a triple of
-(depth, read-bases, base-qualities). The quality strings are the 6th column
-onward, every third field.
+(depth, read-bases, base-qualities). A sample with no reads at a site is written
+as ``0  *  *``: the ``*`` is a placeholder, not a base quality, so zero-depth
+samples are skipped. (Counting the placeholder would add a fake Q9 base, roughly
+a 12.6% error, for every uncovered sample and inflate the per-locus error.)
 
 Usage: per_locus_error.py --pileup <file> --loci <chrom\\tpos file> [--default 0.01]
 """
@@ -22,7 +24,31 @@ import sys
 
 
 def phred_error(qual_char):
+    """Error probability for one Phred+33 base-quality character."""
     return 10.0 ** (-(ord(qual_char) - 33) / 10.0)
+
+
+def mean_error_at_site(fields):
+    """Mean base-error probability over every read base at one pileup site.
+
+    ``fields`` is one tab-split mpileup line. Each sample contributes a
+    (depth, bases, qualities) triple starting at column index 3. Samples with
+    depth 0 are skipped because their quality column is only a ``*`` placeholder.
+
+    Returns None when no sample has any reads at the site.
+    """
+    first_sample_column = 3
+    errors = []
+    for depth_column in range(first_sample_column, len(fields) - 2, 3):
+        depth = int(fields[depth_column])
+        if depth == 0:
+            continue
+        qualities = fields[depth_column + 2]
+        errors.extend(phred_error(quality) for quality in qualities)
+
+    if not errors:
+        return None
+    return sum(errors) / len(errors)
 
 
 def main(argv=None):
@@ -41,10 +67,9 @@ def main(argv=None):
             if len(fields) < 3:
                 continue
             chrom, pos = fields[0], fields[1]
-            quals = "".join(fields[5::3])  # 6th col onward, every 3rd = qualities
-            if quals:
-                errs = [phred_error(c) for c in quals]
-                err_by_locus[f"{chrom}:{pos}"] = sum(errs) / len(errs)
+            mean_error = mean_error_at_site(fields)
+            if mean_error is not None:
+                err_by_locus[f"{chrom}:{pos}"] = mean_error
 
     with open(args.loci) as loci_fh, open(args.out, "w") as out_fh:
         for line in loci_fh:

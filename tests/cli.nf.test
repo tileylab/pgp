@@ -1,0 +1,100 @@
+nextflow_pipeline {
+
+    name "Command-line interface (flags typed on the command line)"
+    script "../main.nf"
+    tag "pipeline"
+    tag "cli"
+
+    // Every other pipeline test supplies parameters through nf-test's `params` block, which
+    // nf-test writes to a params file, so the values arrive already typed. Users type flags
+    // on the command line instead. From Nextflow 26.04 the default (strict) parser no longer
+    // guesses the type of command-line values, so these tests pass flags through `options`
+    // to exercise the path users actually take: booleans and numbers must be cast to their
+    // schema types, and --help / --version must work.
+    //
+    // Where to look for output:
+    //   - --help and --version print through Nextflow's log at INFO level, which nf-test does
+    //     not pass through to workflow.stdout, so those tests read the run's own nextflow.log.
+    //   - Error messages do reach the console; they are searched in stdout and stderr
+    //     together, because Nextflow 26.10 moved console output from stdout to stderr.
+
+    test("--help prints the help message and exits cleanly") {
+
+        options "--help"
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+        }
+
+        then {
+            // "Typical pipeline command" is the header of the rendered help message. (The
+            // command string alone is not enough: it also appears in a config debug line
+            // even when rendering the help fails.)
+            def nextflowLog = new File("${metaDir}/nextflow.log").text
+            assertAll(
+                { assert workflow.exitStatus == 0 },
+                { assert nextflowLog.contains('Typical pipeline command') }
+            )
+        }
+    }
+
+    test("--version prints the pipeline name and version and exits cleanly") {
+
+        options "--version"
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+        }
+
+        then {
+            def nextflowLog = new File("${metaDir}/nextflow.log").readLines()
+            assertAll(
+                { assert workflow.exitStatus == 0 },
+                { assert nextflowLog.any { line -> line.contains(' INFO ') && line.contains('tileylab/pgp v') } }
+            )
+        }
+    }
+
+    test("boolean and numeric flags given on the command line are typed correctly") {
+
+        setup {
+            // FASTQ samplesheet with absolute paths so nf-schema file validation passes.
+            def testDataDir = "${baseDir}/tests/data"
+            def samplesheet = new File("${outputDir}/ss.csv")
+            samplesheet.parentFile.mkdirs()
+            samplesheet.text = """\
+sample,fastq_1,fastq_2,species,ploidy,outgroup
+sample1,${testDataDir}/sample1_R1.fastq.gz,${testDataDir}/sample1_R2.fastq.gz,test_species,4,0
+sample2,${testDataDir}/sample2_R1.fastq.gz,${testDataDir}/sample2_R2.fastq.gz,test_species,4,0
+"""
+        }
+
+        // A boolean flag and a numeric flag, exactly as a user would type them.
+        options "--step all --skip_vcftools --vcf_mac 5"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "${outputDir}/ss.csv"
+                // reference and intervals come from the test profile
+            }
+        }
+
+        then {
+            // pgp's own --skip_vcftools check only runs after nf-schema has accepted
+            // --skip_vcftools as a boolean and --vcf_mac as an integer. If command-line
+            // values were left as strings, validation would stop earlier with
+            // "Value is [string] but should be [boolean]" instead.
+            def console = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert console.contains('--skip_vcftools cannot be combined with --step all') },
+                { assert !console.contains('Value is [string]') }
+            )
+        }
+    }
+}

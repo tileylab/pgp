@@ -1,0 +1,58 @@
+nextflow_pipeline {
+
+    name "Test polyploid genotyping from a pre-existing VCF (--step polyploid)"
+    script "../main.nf"
+    tag "pipeline"
+    tag "polyploid"
+
+    test("VCF-in polyploid genotyping (EBG + updog) runs from --vcf + BAM samplesheet") {
+
+        setup {
+            // Entry point 3: a pre-existing multisample biallelic VCF + a samplesheet that
+            // supplies a BAM per ingroup sample (no fastqs). Absolute paths to the committed
+            // fixtures. The outgroup row (sample6) deliberately has no BAM: outgroups are not
+            // genotyped, so --step polyploid must accept an empty bam for them.
+            def testDataDir = "${baseDir}/tests/data"
+            def samplesheet = new File("${outputDir}/polyploid_samplesheet.csv")
+            samplesheet.parentFile.mkdirs()
+            samplesheet.text = """\
+sample,species,ploidy,outgroup,bam
+sample1,test_species,4,0,${testDataDir}/sample1.bam
+sample2,test_species,4,0,${testDataDir}/sample2.bam
+sample3,test_species,4,0,${testDataDir}/sample3.bam
+sample4,test_species,4,0,${testDataDir}/sample4.bam
+sample5,test_species,4,0,${testDataDir}/sample5.bam
+sample6,test_species,2,1,
+"""
+        }
+
+        when {
+            params {
+                outdir    = "$outputDir"
+                step      = 'polyploid'
+                input     = "${outputDir}/polyploid_samplesheet.csv"
+                vcf       = "${baseDir}/tests/data/polyploid.vcf"
+                reference = "${baseDir}/tests/data/reference.fa"
+            }
+        }
+
+        then {
+            def geno = "${params.outdir}/genotyping"
+            assertAll(
+                { assert workflow.success },
+
+                // EBG ran for the ingroup ploidy group (4); outgroup (sample6) excluded
+                { assert new File("${geno}/ebg/ebg_p4-genos.txt").exists() },
+
+                // updog ran for the same group
+                { assert new File("${geno}/updog/updog_p4.updog.tsv").exists() },
+
+                // Concordance comparison produced both reports, with content
+                { assert new File("${geno}/genotype_concordance.tsv").exists() },
+                { assert new File("${geno}/genotype_concordance_summary.tsv").exists() },
+                { assert new File("${geno}/genotype_concordance.tsv").readLines().size() > 1 },
+                { assert new File("${geno}/genotype_concordance_summary.tsv").text.contains('overall_concordance') }
+            )
+        }
+    }
+}

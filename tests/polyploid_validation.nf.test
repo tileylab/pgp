@@ -1,0 +1,245 @@
+nextflow_pipeline {
+
+    name "Input validation (fail-fast)"
+    script "../main.nf"
+    tag "pipeline"
+    tag "polyploid"
+    tag "validation"
+
+    // These runs are expected to FAIL fast, before (or at) the lightweight validation
+    // gate, exercising the correctness checks for the entry points.
+    //
+    // Each test asserts both that the run failed AND that it failed for the intended
+    // reason (the specific error message), so an unrelated failure cannot make a test
+    // pass. Messages are searched in stdout and stderr together, because Nextflow 26.10
+    // moved console output from stdout to stderr.
+
+    test("--step polyploid without --vcf is rejected") {
+
+        setup {
+            def testDataDir = "${baseDir}/tests/data"
+            def samplesheet = new File("${outputDir}/ss.csv")
+            samplesheet.parentFile.mkdirs()
+            samplesheet.text = """\
+sample,species,ploidy,outgroup,bam
+sample1,test_species,4,0,${testDataDir}/sample1.bam
+sample2,test_species,4,0,${testDataDir}/sample2.bam
+sample3,test_species,4,0,${testDataDir}/sample3.bam
+sample4,test_species,4,0,${testDataDir}/sample4.bam
+sample5,test_species,4,0,${testDataDir}/sample5.bam
+"""
+        }
+
+        when {
+            params {
+                outdir    = "$outputDir"
+                step      = 'polyploid'
+                input     = "${outputDir}/ss.csv"
+                reference = "${baseDir}/tests/data/reference.fa"
+                // vcf deliberately omitted
+            }
+        }
+
+        then {
+            def console = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert console.contains('--vcf is required for --step polyploid') }
+            )
+        }
+    }
+
+    test("--step polyploid with a non-conforming VCF (no AD) is rejected by the gate") {
+
+        setup {
+            def testDataDir = "${baseDir}/tests/data"
+            def samplesheet = new File("${outputDir}/ss.csv")
+            samplesheet.parentFile.mkdirs()
+            samplesheet.text = """\
+sample,species,ploidy,outgroup,bam
+sample1,test_species,4,0,${testDataDir}/sample1.bam
+sample2,test_species,4,0,${testDataDir}/sample2.bam
+sample3,test_species,4,0,${testDataDir}/sample3.bam
+sample4,test_species,4,0,${testDataDir}/sample4.bam
+sample5,test_species,4,0,${testDataDir}/sample5.bam
+"""
+            // A VCF whose samples match the samplesheet but with no AD FORMAT field.
+            def badVcf = new File("${outputDir}/no_ad.vcf")
+            badVcf.text = """\
+##fileformat=VCFv4.2
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tsample1\tsample2\tsample3\tsample4\tsample5
+chr1\t10\t.\tA\tG\t.\tPASS\t.\tGT\t0/0/0/1\t0/0/1/1\t0/1/1/1\t0/0/0/0\t1/1/1/1
+"""
+        }
+
+        when {
+            params {
+                outdir    = "$outputDir"
+                step      = 'polyploid'
+                input     = "${outputDir}/ss.csv"
+                vcf       = "${outputDir}/no_ad.vcf"
+                reference = "${baseDir}/tests/data/reference.fa"
+            }
+        }
+
+        then {
+            def console = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert console.contains('have no AD in their FORMAT') }
+            )
+        }
+    }
+
+    test("--step polyploid with an empty bam column for ingroup samples is rejected") {
+
+        setup {
+            def samplesheet = new File("${outputDir}/ss.csv")
+            samplesheet.parentFile.mkdirs()
+            // bam entries left empty on ingroup rows -> required for --step polyploid
+            // (outgroup rows may leave bam empty; see tests/polyploid.nf.test)
+            samplesheet.text = """\
+sample,species,ploidy,outgroup,bam
+sample1,test_species,4,0,
+sample2,test_species,4,0,
+sample3,test_species,4,0,
+sample4,test_species,4,0,
+sample5,test_species,4,0,
+"""
+        }
+
+        when {
+            params {
+                outdir    = "$outputDir"
+                step      = 'polyploid'
+                input     = "${outputDir}/ss.csv"
+                vcf       = "${baseDir}/tests/data/polyploid.vcf"
+                reference = "${baseDir}/tests/data/reference.fa"
+            }
+        }
+
+        then {
+            def console = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert console.contains("a 'bam' column entry is required for ingroup samples with --step polyploid") }
+            )
+        }
+    }
+
+    test("--step polyploid with a repeated CHROM:POS is rejected by the gate") {
+
+        setup {
+            def testDataDir = "${baseDir}/tests/data"
+            def samplesheet = new File("${outputDir}/ss.csv")
+            samplesheet.parentFile.mkdirs()
+            samplesheet.text = """\
+sample,species,ploidy,outgroup,bam
+sample1,test_species,4,0,${testDataDir}/sample1.bam
+sample2,test_species,4,0,${testDataDir}/sample2.bam
+sample3,test_species,4,0,${testDataDir}/sample3.bam
+sample4,test_species,4,0,${testDataDir}/sample4.bam
+sample5,test_species,4,0,${testDataDir}/sample5.bam
+"""
+            // Two biallelic records at the same site, as produced by splitting a
+            // multiallelic record (bcftools norm -m-). Each passes the biallelic check,
+            // but the repeated site would crash updog (duplicate row names).
+            def dupVcf = new File("${outputDir}/dup_site.vcf")
+            dupVcf.text = """\
+##fileformat=VCFv4.2
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tsample1\tsample2\tsample3\tsample4\tsample5
+chr1\t10\t.\tA\tG\t.\tPASS\t.\tGT:AD\t0/0/0/1:9,3\t0/0/1/1:6,6\t0/1/1/1:3,9\t0/0/0/0:12,0\t1/1/1/1:0,12
+chr1\t10\t.\tA\tT\t.\tPASS\t.\tGT:AD\t0/0/0/1:9,3\t0/0/1/1:6,6\t0/1/1/1:3,9\t0/0/0/0:12,0\t1/1/1/1:0,12
+"""
+        }
+
+        when {
+            params {
+                outdir    = "$outputDir"
+                step      = 'polyploid'
+                input     = "${outputDir}/ss.csv"
+                vcf       = "${outputDir}/dup_site.vcf"
+                reference = "${baseDir}/tests/data/reference.fa"
+            }
+        }
+
+        then {
+            def console = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert console.contains('repeat a CHROM:POS that already appeared') }
+            )
+        }
+    }
+
+    test("a sample listed on more than one row is rejected (one row per sample)") {
+
+        setup {
+            // Multi-lane / multi-run data is not merged by the pipeline: combining reads
+            // beforehand is the user's job, so a repeated sample id must fail at startup
+            // (nf-schema uniqueEntries) instead of extra lanes being silently dropped.
+            def testDataDir = "${baseDir}/tests/data"
+            def samplesheet = new File("${outputDir}/ss.csv")
+            samplesheet.parentFile.mkdirs()
+            samplesheet.text = """\
+sample,fastq_1,fastq_2,species,ploidy,outgroup
+sample1,${testDataDir}/sample1_R1.fastq.gz,${testDataDir}/sample1_R2.fastq.gz,test_species,2,0
+sample1,${testDataDir}/sample2_R1.fastq.gz,${testDataDir}/sample2_R2.fastq.gz,test_species,2,0
+"""
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+                step   = 'diploid'
+                input  = "${outputDir}/ss.csv"
+                // reference and intervals come from the test profile
+            }
+        }
+
+        then {
+            def console = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert console.contains('Detected duplicate entries: [sample:sample1]') }
+            )
+        }
+    }
+
+    test("--step all with --skip_vcftools is rejected (no candidate SNP set to genotype)") {
+
+        setup {
+            // FASTQ samplesheet with absolute paths so nf-schema file validation passes;
+            // the run must stop in validateInputParameters() before any task is scheduled.
+            def testDataDir = "${baseDir}/tests/data"
+            def samplesheet = new File("${outputDir}/ss.csv")
+            samplesheet.parentFile.mkdirs()
+            samplesheet.text = """\
+sample,fastq_1,fastq_2,species,ploidy,outgroup
+sample1,${testDataDir}/sample1_R1.fastq.gz,${testDataDir}/sample1_R2.fastq.gz,test_species,4,0
+sample2,${testDataDir}/sample2_R1.fastq.gz,${testDataDir}/sample2_R2.fastq.gz,test_species,4,0
+"""
+        }
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                step          = 'all'
+                skip_vcftools = true
+                input         = "${outputDir}/ss.csv"
+                // reference and intervals come from the test profile
+            }
+        }
+
+        then {
+            def console = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert console.contains('--skip_vcftools cannot be combined with --step all') }
+            )
+        }
+    }
+}

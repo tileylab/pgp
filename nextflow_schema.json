@@ -20,8 +20,26 @@
                     "mimetype": "text/csv",
                     "pattern": "^\\S+\\.csv$",
                     "description": "Path to comma-separated file containing information about the samples in the experiment.",
-                    "help_text": "Use this parameter to specify the path to the samplesheet describing your samples. It must be a comma-separated file with a header row and 6 columns: `sample`, `fastq_1`, `fastq_2`, `species`, `ploidy`, `outgroup`. `fastq_2` may be empty for single-end data; `outgroup` is 0 (ingroup) or 1 (outgroup). All other columns are required.",
+                    "help_text": "Use this parameter to specify the path to the samplesheet describing your samples. It is a comma-separated file with a header row, one row per sample (a repeated `sample` id is rejected; combining reads from multiple lanes or runs beforehand is the user's responsibility), and these columns: `sample`, `fastq_1`, `fastq_2`, `species`, `ploidy`, `outgroup`, `bam`. For `--step all`/`diploid`, `fastq_1` is required (`fastq_2` may be empty for single-end data). For `--step polyploid`, fastqs are not needed and `bam` is required on ingroup rows (outgroup rows may leave it empty). `outgroup` is 0 (ingroup) or 1 (outgroup); `ploidy` is a positive integer.",
                     "fa_icon": "fas fa-file-csv"
+                },
+                "step": {
+                    "type": "string",
+                    "default": "all",
+                    "enum": ["all", "diploid", "polyploid"],
+                    "description": "Pipeline entry point.",
+                    "help_text": "`all` (default): run the FASTQ front end then polyploid genotyping (ploidy known). `diploid`: run the FASTQ front end only and stop before EBG/updog. `polyploid`: skip the front end and run only EBG/updog on a pre-existing multisample biallelic VCF supplied with `--vcf` (requires a samplesheet with a `bam` column and `--reference`).",
+                    "fa_icon": "fas fa-shoe-prints"
+                },
+                "vcf": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "mimetype": "text/plain",
+                    "pattern": "^\\S+\\.vcf(\\.gz)?$",
+                    "description": "Pre-existing multisample biallelic VCF (with per-genotype AD) to genotype under polyploid models. Required and only used with `--step polyploid`.",
+                    "help_text": "Must conform to the standard multisample VCF the diploid front end produces: biallelic SNPs with a per-genotype `AD` field, and sample columns named to match the samplesheet `sample` ids. The pipeline validates the VCF but does not reformat arbitrary inputs.",
+                    "fa_icon": "fas fa-file-code"
                 },
                 "outdir": {
                     "type": "string",
@@ -125,7 +143,8 @@
             "properties": {
                 "no_polyploids": {
                     "type": "boolean",
-                    "description": "Skip the EBG/updog polyploid genotyping stage. The standard front end (mapping, GATK, hard filtering) still runs for ordinary diploid genotyping."
+                    "description": "DEPRECATED: use `--step diploid` instead. Skips the EBG/updog polyploid genotyping stage; the FASTQ front end still runs.",
+                    "fa_icon": "fas fa-forward"
                 },
                 "ebg_model": {
                     "type": "string",

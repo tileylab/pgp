@@ -1,0 +1,14 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=PASS,Description="All filters passed">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths for the ref and alt alleles">
+##contig=<ID=chr1,length=600>
+##contig=<ID=chr2,length=500>
+##contig=<ID=chr3,length=400>
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	sample1	sample2	sample3	sample4	sample5	sample6
+chr1	101	.	T	A	.	PASS	.	GT:AD	0/0/1/1:12,8	0/1/1/1:6,14	1/1/1/1:0,20	0/0/0/0:20,0	1/1/1/1:0,20	0/0:20,0
+chr1	251	.	C	A	.	PASS	.	GT:AD	0/1/1/1:0,20	0/0/1/1:13,7	0/0/1/1:8,12	0/1/1/1:6,14	0/0/0/0:20,0	1/1:0,20
+chr1	401	.	A	C	.	PASS	.	GT:AD	0/0/0/1:14,6	1/1/1/1:0,20	0/0/1/1:9,11	0/1/1/1:6,14	0/0/1/1:13,7	1/1:0,20
+chr2	151	.	A	C	.	PASS	.	GT:AD	0/0/1/1:8,12	0/0/0/1:17,3	0/0/0/0:20,0	0/0/0/0:20,0	0/0/0/1:14,6	0/1:9,11
+chr2	301	.	G	T	.	PASS	.	GT:AD	1/1/1/1:0,20	0/1/1/1:5,15	1/1/1/1:0,20	0/0/0/0:20,0	0/0/1/1:10,10	0/1:10,10
+chr3	201	.	A	G	.	PASS	.	GT:AD	0/1/1/1:7,13	0/0/0/1:15,5	1/1/1/1:0,20	0/0/1/1:10,10	0/1/1/1:2,18	0/0:20,0
