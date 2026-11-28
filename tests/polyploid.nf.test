@@ -38,8 +38,17 @@ sample6,test_species,2,1,
 
         then {
             def geno = "${params.outdir}/genotyping"
+            // The MultiQC report's Methods Description cites only the tools this run used.
+            def report = new File("${params.outdir}/multiqc/multiqc_report.html")
+            def reportText = report.exists() ? report.text : ''
+
             assertAll(
                 { assert workflow.success },
+
+                // Methods Description: polyploid genotypers are cited, the front end is not
+                { assert reportText.contains('EBG (Blischak et al. 2018)') },
+                { assert reportText.contains('updog (Gerard et al. 2018; Gerard and Ferrão 2020)') },
+                { assert !reportText.contains('BWA-MEM (Li and Durbin 2009; Li 2013)') },
 
                 // EBG ran for the ingroup ploidy group (4); outgroup (sample6) excluded
                 { assert new File("${geno}/ebg/ebg_p4-genos.txt").exists() },

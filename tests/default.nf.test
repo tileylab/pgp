@@ -27,9 +27,18 @@ sample2,${testDataDir}/sample2_R1.fastq.gz,${testDataDir}/sample2_R2.fastq.gz,te
         }
 
         then {
+            // The MultiQC report's Methods Description cites only the tools this run used.
+            def report = new File("${params.outdir}/multiqc/multiqc_report.html")
+            def reportText = report.exists() ? report.text : ''
+
             assertAll(
                 // Pipeline completes without error
                 { assert workflow.success },
+
+                // Methods Description: front-end tools are cited, polyploid genotypers are not
+                { assert reportText.contains('BWA-MEM (Li and Durbin 2009; Li 2013)') },
+                { assert reportText.contains('VCFtools (Danecek et al. 2011)') },
+                { assert !reportText.contains('EBG (Blischak et al. 2018)') },
 
                 // --step diploid stops before polyploid genotyping: no EBG/updog outputs
                 { assert !new File("${params.outdir}/genotyping").exists() },

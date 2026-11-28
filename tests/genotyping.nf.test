@@ -33,8 +33,16 @@ sample6,${testDataDir}/sample6_R1.fastq.gz,${testDataDir}/sample6_R2.fastq.gz,te
 
         then {
             def geno = "${params.outdir}/genotyping"
+            // The MultiQC report's Methods Description cites only the tools this run used.
+            def report = new File("${params.outdir}/multiqc/multiqc_report.html")
+            def reportText = report.exists() ? report.text : ''
+
             assertAll(
                 { assert workflow.success },
+
+                // Methods Description: --step all cites both the front end and the genotypers
+                { assert reportText.contains('BWA-MEM (Li and Durbin 2009; Li 2013)') },
+                { assert reportText.contains('EBG (Blischak et al. 2018)') },
 
                 // EBG ran for the ingroup ploidy group (4)
                 { assert new File("${geno}/ebg/ebg_p4-genos.txt").exists() },

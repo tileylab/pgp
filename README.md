@@ -1,8 +1,8 @@
 # tileylab/pgp
 
-[![CI](https://github.com/tileylab/pgp/actions/workflows/ci.yml/badge.svg)](https://github.com/tileylab/pgp/actions/workflows/ci.yml)
+[![CI](https://github.com/tileylab/pgp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tileylab/pgp/actions/workflows/ci.yml)
+[![nf-test](https://github.com/tileylab/pgp/actions/workflows/nf-test.yml/badge.svg?branch=main)](https://github.com/tileylab/pgp/actions/workflows/nf-test.yml)
 [![Nextflow](https://img.shields.io/badge/version-%E2%89%A525.10.0-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
-[![nf-test](https://img.shields.io/badge/unit_tests-nf--test-337ab7.svg)](https://www.nf-test.com)
 [![run with docker](https://img.shields.io/badge/run%20with-docker-0db7ed?labelColor=000000&logo=docker)](https://www.docker.com/)
 [![run with singularity](https://img.shields.io/badge/run%20with-singularity-1d355c.svg?labelColor=000000)](https://sylabs.io/docs/)
 [![run with conda](http://img.shields.io/badge/run%20with-conda-3EB049?labelColor=000000&logo=anaconda)](https://docs.conda.io/en/latest/)
@@ -80,11 +80,11 @@ Each stable Nextflow release line from the minimum up has been tested with the f
 | 26.10.x           | Supported         | 26.10.7                   | `nextflow lint` lists the process `when:` sections as deprecated; they still work and print nothing at run time. |
 | Edge releases     | Not tested        | —                         | |
 
-CI tests every change on 25.10.0 and 26.10.7.
+The nf-test workflow tests every change on 25.10.0 and 26.10.7.
 
 - **Pin a version** for reproducibility: `NXF_VER=26.10.7 nextflow run tileylab/pgp ...` downloads and runs exactly that release.
 - **Changing Nextflow versions mid-project can invalidate `-resume`.** Nextflow 25.10, 26.04 and 26.10 each changed how some task inputs are hashed, so affected steps re-run once after an upgrade.
-- **For maintainers:** when a new stable Nextflow release comes out (April and October), update the newest version in the `NXF_VER` matrix in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and this table once CI passes. When the minimum moves to 26.04, remove the 25.x compatibility settings in `nextflow.config` (`manifest.defaultBranch` and both `nextflow.enable.configProcessNamesValidation` lines), and consider nf-schema 3.x together with a re-sync of `subworkflows/nf-core/utils_nfschema_plugin` (keep its marked local change).
+- **For maintainers:** when a new stable Nextflow release comes out (April and October), update the newest version in the `NXF_VER` matrices of [`.github/workflows/nf-test.yml`](.github/workflows/nf-test.yml) (tests) and [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (lint), and this table, once both workflows pass. When the minimum moves to 26.04, remove the 25.x compatibility settings in `nextflow.config` (`manifest.defaultBranch` and both `nextflow.enable.configProcessNamesValidation` lines), and consider nf-schema 3.x together with a re-sync of `subworkflows/nf-core/utils_nfschema_plugin` (keep its marked local change).
 
 ### Samplesheet
 
@@ -220,7 +220,7 @@ To report a problem or contribute, please open an [issue](https://github.com/til
 
 ## Citations
 
-An extensive list of references for the tools used by the pipeline can be found in the [`CITATIONS.md`](CITATIONS.md) file.
+tileylab/pgp has no publication of its own yet. If you use it, please cite this repository and the version you ran, together with the tools your run used. References for every tool in the pipeline are in [`CITATIONS.md`](CITATIONS.md), and the "Methods Description" section of each run's MultiQC report lists the tools that run used, with references.
 
 This pipeline uses code and infrastructure developed and maintained by the [nf-core](https://nf-co.re) community, reused here under the [MIT license](https://github.com/nf-core/tools/blob/main/LICENSE).
 
