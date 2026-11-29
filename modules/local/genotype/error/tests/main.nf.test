@@ -1,0 +1,46 @@
+nextflow_process {
+
+    name "Test Process GENOTYPE_ERROR (local)"
+    script "../main.nf"
+    process "GENOTYPE_ERROR"
+    tag "modules"
+    tag "genotype"
+    tag "genotype/error"
+
+    // Regression test for the per-locus sequencing-error vector fed to EBG.
+    //
+    // tests/data/pileup.txt has two sites:
+    //   chr1:10  sample A has 2 reads at Q40 ('I'); sample B has NO coverage ("0 * *").
+    //            The zero-depth "*" is a placeholder, not a base quality, so the mean
+    //            must be 0.0001 (Q40 only). Counting the "*" as a Q9 base would give ~0.042.
+    //   chr1:15  sample A has one Q20 base ('5'), sample B one Q30 base ('?'):
+    //            pooled mean = (0.01 + 0.001) / 2 = 0.0055.
+    // tests/data/positions.tsv also lists chr1:20, which is absent from the pileup, so it
+    // must fall back to the 0.01 default -- keeping the vector aligned with the EBG matrices.
+
+    test("per-locus error skips zero-depth samples and keeps locus order") {
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id:'test' ],
+                    file("${moduleTestDir}/data/pileup.txt", checkIfExists: true),
+                    file("${moduleTestDir}/data/positions.tsv", checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def errors = path(process.out.error.get(0)).readLines()
+            assertAll(
+                { assert errors.size() == 3 },
+                { assert errors[0] == '0.0001' },   // chr1:10 -- zero-depth sample ignored
+                { assert errors[1] == '0.0055' },   // chr1:15 -- two covered samples pooled
+                { assert errors[2] == '0.01' }      // chr1:20 -- not in pileup -> default
+            )
+        }
+    }
+}

@@ -37,8 +37,8 @@ See [usage.md](usage.md#hard-filtering-strategy) for the full hard-filtering str
 <summary>Output files</summary>
 
 - `bwa/` — `*.bam`: reads mapped to the reference with BWA-MEM (read groups set from the sample id).
-- `samtools/` — Q20, properly-paired BAMs (`samtools view -b -q 20 -f 2 -F 4`) plus `*.bai` indexes and `*.stats`/`*.flagstat`/`*.idxstats` summaries.
-- `picard/` — `*.markdup.bam` + `*.MarkDuplicates.metrics.txt` (PCR duplicate marking; skipped when `--skip_markduplicates` is set).
+- `samtools/` — `<sample>.q20.bam`: Q20, properly-paired BAMs (`samtools view -b -q 20 -f 2 -F 4`); `<sample>.bam.bai`: indexes of the BWA BAMs in `bwa/`; and `<sample>.stats`/`.flagstat`/`.idxstats` summaries.
+- `picard/` — `<sample>.bam` + `<sample>.bai` (duplicate-marked BAMs) and `<sample>.MarkDuplicates.metrics.txt` (PCR duplicate marking; skipped when `--skip_markduplicates` is set). These are the BAMs genotyping uses, so list them in the `bam` column for a `--step polyploid` [round trip](../README.md#round-trip-estimate-ploidy-outside-pgp) (with `--skip_markduplicates`, use `samtools/<sample>.q20.bam` instead).
 
 </details>
 
@@ -81,6 +81,7 @@ The GATK filter expressions (FS, MQ, ReadPosRankSum, MQRankSum, QD, SOR) are lis
   - `*.filtered.vcf.gz` — the cleaned VCF after the missingness loop, depth-outlier cut, and `--remove-filtered-all`.
   - `*.biallelic.vcf.gz`, `*.biallelic.mac<N>.vcf.gz`, `*.biallelic.mac<N>.thin<N>.vcf.gz` — analysis-ready biallelic / MAC-filtered / thinned subsets.
   - `*.ingroup.biallelic.vcf.gz` — biallelic set with outgroup samples removed (only when at least one sample is flagged `outgroup=1`).
+  - The **candidate SNP set** that polyploid genotyping uses is `joint_genotyping.ingroup.biallelic.vcf.gz` (or `joint_genotyping.biallelic.vcf.gz` when no outgroup is flagged). Pass it as `--vcf` to reuse it with `--step polyploid`.
 - `vcftools/reports/`
   - `indiv_<n>.imiss` — per-individual missingness for each removal round.
   - `indiv_<n>.remove.txt` — individuals dropped in each round.
@@ -89,6 +90,21 @@ The GATK filter expressions (FS, MQ, ReadPosRankSum, MQRankSum, QD, SOR) are lis
 </details>
 
 The per-stage `vcftools_filtering_summary.tsv` is also rendered in the MultiQC report (a **VCFtools filtering** table plus SNP/individual trend bargraphs). The thresholds are tunable — see [usage.md](usage.md#stage-2--vcftools-iterative-filtering).
+
+### Polyploid genotyping
+
+<details markdown="1">
+<summary>Output files</summary>
+
+- `genotyping/ebg/` — `ebg_p<ploidy>-genos.txt` (ALT-allele dosage calls), `ebg_p<ploidy>-PL.txt`, `ebg_p<ploidy>-freqs.txt` per ploidy group.
+- `genotyping/updog/` — `updog_p<ploidy>.updog.tsv` (per SNP × individual reference-allele dosage) per ploidy group.
+- `genotyping/`
+  - `genotype_concordance.tsv` — per SNP × individual, both calls (harmonised to ALT dosage) and an agreement flag.
+  - `genotype_concordance_summary.tsv` — overall, per-ploidy and per-dosage-class agreement rates plus the most discordant SNPs.
+
+</details>
+
+The candidate biallelic SNP set is genotyped with [EBG](https://github.com/pblischak/polyploid-genotyping) (`diseq`) and [updog](https://github.com/dcgerard/updog), grouped by samplesheet ploidy, and the two are compared. This stage runs for `--step all` and `--step polyploid` (the latter on a pre-existing `--vcf`); `--step diploid` stops before it. See [usage.md](usage.md#polyploid-genotyping-ebg--updog).
 
 ### MultiQC
 

@@ -1,0 +1,74 @@
+name: nf-test
+on:
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NXF_ANSI_LOG: false
+  # Pinned nf-test release. Bump deliberately, after re-running the suite.
+  NFT_VER: "0.9.5"
+
+jobs:
+  nf-test:
+    name: nf-test | ${{ matrix.test.name }} | Nextflow ${{ matrix.NXF_VER }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported release (manifest.nextflowVersion floor) and the newest
+        # release verified so far. Keep in sync with the README "Nextflow version
+        # compatibility" table.
+        NXF_VER: ["25.10.0", "26.10.7"]
+        test:
+          - { name: default, path: tests/default.nf.test }
+          - { name: genotyping, path: tests/genotyping.nf.test }
+          - { name: polyploid, path: tests/polyploid.nf.test }
+          - { name: validation, path: tests/polyploid_validation.nf.test }
+          - { name: genotype-error, path: modules/local/genotype/error/tests/main.nf.test }
+          - { name: cli, path: tests/cli.nf.test }
+    env:
+      # The Nextflow launcher downloads and runs exactly this release.
+      NXF_VER: ${{ matrix.NXF_VER }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Nextflow
+        run: |
+          curl -s https://get.nextflow.io | bash
+          sudo mv nextflow /usr/local/bin/
+
+      - name: Install nf-test
+        run: |
+          curl -fsSL https://get.nf-test.com | bash -s "$NFT_VER"
+          sudo mv nf-test /usr/local/bin/
+
+      - name: Run nf-test
+        run: nf-test test ${{ matrix.test.path }} --profile +docker --verbose
+
+      # Only when a test fails: keep each test's Nextflow log, stdout and stderr so the
+      # failure can be diagnosed from the run page. `.nf-test` is a hidden directory,
+      # which upload-artifact skips unless include-hidden-files is set.
+      - name: Upload nf-test logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nf-test-logs-${{ matrix.test.name }}-nextflow-${{ matrix.NXF_VER }}
+          path: .nf-test/tests/*/meta/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

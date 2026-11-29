@@ -18,7 +18,7 @@
                 "format": "file-path",
                 "exists": true,
                 "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 1 must be provided, cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+                "errorMessage": "FastQ file for reads 1 cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'. Required for --step all/diploid."
             },
             "fastq_2": {
                 "type": "string",
@@ -30,20 +30,29 @@
             "species": {
                 "type": "string",
                 "pattern": "^\\S+$",
-                "errorMessage": "Species name must be provided and cannot contain spaces. This could be a population or other identifier."
+                "errorMessage": "Species name cannot contain spaces. This could be a population or other identifier."
             },
             "ploidy": {
                 "type": "integer",
-                "pattern": "^\\d+$",
-                "errorMessage": "Ploidy must be a positive integer."
+                "minimum": 1,
+                "errorMessage": "Ploidy must be a positive integer (>= 1).",
+                "meta": ["ploidy"]
             },
             "outgroup": {
                 "type": "integer",
                 "enum": [0, 1],
-                "errorMessage": "Outgroup must be 0 (ingroup) or 1 (outgroup).",
+                "errorMessage": "Outgroup must be 0 (ingroup) or 1 (outgroup). Defaults to 0 if omitted.",
                 "meta": ["outgroup"]
+            },
+            "bam": {
+                "type": "string",
+                "format": "file-path",
+                "exists": true,
+                "pattern": "^\\S+\\.bam$",
+                "errorMessage": "BAM file cannot contain spaces and must have extension '.bam'. Required for --step polyploid."
             }
         },
-        "required": ["sample", "fastq_1", "species", "ploidy", "outgroup"]
-    }
+        "required": ["sample", "ploidy"]
+    },
+    "uniqueEntries": ["sample"]
 }

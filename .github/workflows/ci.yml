@@ -14,29 +14,32 @@ concurrency:
 
 env:
   NXF_ANSI_LOG: false
-  NXF_VER: "25.04.0"
 
 jobs:
-  nf-test:
-    name: nf-test | docker
+  # Strict-syntax check. `nextflow lint` exits non-zero only on errors (code that the
+  # strict parser -- the default from Nextflow 26.04 -- would refuse to run); warnings,
+  # such as the known `when:` deprecations, are reported without failing the job.
+  lint:
+    name: nextflow lint | Nextflow ${{ matrix.NXF_VER }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        NXF_VER: ["26.10.7"]
+    env:
+      NXF_VER: ${{ matrix.NXF_VER }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Install Nextflow
         run: |
           curl -s https://get.nextflow.io | bash
           sudo mv nextflow /usr/local/bin/
 
-      - name: Install nf-test
-        run: |
-          curl -fsSL https://get.nf-test.com | bash
-          sudo mv nf-test /usr/local/bin/
-
-      - name: Run nf-test
-        run: nf-test test tests/default.nf.test --profile +docker --verbose
+      - name: Lint Nextflow code and config
+        run: nextflow lint main.nf workflows subworkflows modules nextflow.config conf tests/nextflow.config
